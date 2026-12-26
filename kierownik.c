@@ -1,32 +1,83 @@
+#include "common.h"
 #include <sys/wait.h>
 #include <string.h>
-#include "common.h"
+#include <signal.h>
+
+static int g_shmid = -1;
+static int g_semid = -1;
+static SharedState *g_state = NULL;
+
+static void cleanup_ipc(void) {
+    if (g_state != NULL && g_state != (void *)-1) {
+        shmdt(g_state);
+        g_state = NULL;
+    }
+    if (g_shmid != -1) {
+        shmctl(g_shmid, IPC_RMID, NULL);
+        g_shmid = -1;
+    }
+    if (g_semid != -1) {
+        semctl(g_semid, 0, IPC_RMID);
+        g_semid = -1;
+    }
+}
+
+static void handle_sigint(int sig) {
+    (void)sig;
+    cleanup_ipc();
+    _exit(EXIT_FAILURE);
+}
 
 int main(void) {
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = handle_sigint;
+    if (sigaction(SIGINT, &sa, NULL) == -1) {
+        die("sigaction SIGINT error");
+    }
+
     printf("[KIEROWNIK PID=%d] Start symulacji serwisu.\n", getpid());
 
     key_t shm_key = ftok(FTOK_PATH, SHM_KEY_ID);
-    if (shm_key == -1) {
-        die("ftok shm error");
+    key_t sem_key = ftok(FTOK_PATH, SEM_KEY_ID);
+    if (shm_key == -1 || sem_key == -1) {
+        die("ftok error");
     }
 
-    int shmid = shmget(shm_key, sizeof(SharedState), IPC_CREAT | IPC_PERMS);
-    if (shmid == -1) {
+    g_shmid = shmget(shm_key, sizeof(SharedState), IPC_CREAT | IPC_PERMS);
+    if (g_shmid == -1) {
         die("shmget error");
     }
 
-    SharedState *state = (SharedState *)shmat(shmid, NULL, 0);
-    if (state == (void *)-1) {
+    g_semid = semget(sem_key, SEM_COUNT, IPC_CREAT | IPC_PERMS);
+    if (g_semid == -1) {
+        cleanup_ipc();
+        die("semget error");
+    }
+
+    union semun arg;
+    arg.val = 1;
+    if (semctl(g_semid, SEM_SHM, SETVAL, arg) == -1) {
+        cleanup_ipc();
+        die("semctl SETVAL error");
+    }
+
+    g_state = (SharedState *)shmat(g_shmid, NULL, 0);
+    if (g_state == (void *)-1) {
+        cleanup_ipc();
         die("shmat error");
     }
 
-    memset(state, 0, sizeof(SharedState));
-    state->service_open = 1;
-    state->active_staff = 1;
-    state->remaining_work_minutes = 480;
+    sem_lock(g_semid, SEM_SHM);
+    memset(g_state, 0, sizeof(SharedState));
+    g_state->service_open = 1;
+    g_state->active_staff = 1;
+    g_state->remaining_work_minutes = 480;
+    sem_unlock(g_semid, SEM_SHM);
 
     pid_t pid = fork();
     if (pid == -1) {
+        cleanup_ipc();
         die("fork error");
     }
 
@@ -35,21 +86,17 @@ int main(void) {
         die("execl error");
     }
 
-    state->cashier_pid = pid;
+    sem_lock(g_semid, SEM_SHM);
+    g_state->cashier_pid = pid;
+    sem_unlock(g_semid, SEM_SHM);
 
     int status = 0;
     if (waitpid(pid, &status, 0) == -1) {
+        cleanup_ipc();
         die("waitpid error");
     }
 
-    // sprzatanie pamieci dzielonej po zakonczeniu symulacji
-    if (shmdt(state) == -1) {
-        perror("shmdt error");
-    }
-    if (shmctl(shmid, IPC_RMID, NULL) == -1) {
-        perror("shmctl IPC_RMID error");
-    }
-
-    printf("[KIEROWNIK PID=%d] Kasjer zakonczyl prace. Zasoby wyczyszczone.\n", getpid());
+    cleanup_ipc();
+    printf("[KIEROWNIK PID=%d] Kasjer zakonczyl prace. Zasoby IPC wyczyszczone.\n", getpid());
     return 0;
 }

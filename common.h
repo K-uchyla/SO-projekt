@@ -22,6 +22,15 @@
 #define MAX_TECHS 4
 #define MAX_STAFF 2
 
+#define SEM_SHM 0
+#define SEM_COUNT 1
+
+union semun {
+    int val;
+    struct semid_ds *buf;
+    unsigned short *array;
+};
+
 typedef struct {
     int service_open;
     int active_staff;
@@ -36,6 +45,23 @@ typedef struct {
 static inline void die(const char *msg) {
     perror(msg);
     exit(EXIT_FAILURE);
+}
+
+static inline void sem_lock(int semid, int semnum) {
+    struct sembuf op = { (unsigned short)semnum, -1, 0 };
+    while (semop(semid, &op, 1) == -1) {
+        if (errno == EINTR) {
+            continue; // ponawiamy jesli przerwane przez sygnal
+        }
+        die("semop lock error");
+    }
+}
+
+static inline void sem_unlock(int semid, int semnum) {
+    struct sembuf op = { (unsigned short)semnum, 1, 0 };
+    if (semop(semid, &op, 1) == -1) {
+        die("semop unlock error");
+    }
 }
 
 #endif
