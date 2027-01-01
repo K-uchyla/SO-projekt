@@ -1,4 +1,5 @@
 #include "common.h"
+#include "logger.h"
 #include <sys/wait.h>
 #include <string.h>
 #include <signal.h>
@@ -74,7 +75,13 @@ int main(void) {
         die("semctl SETVAL error");
     }
 
+    if (semctl(g_semid, SEM_LOG, SETVAL, arg) == -1) {
+        cleanup_ipc();
+        die("semctl SEM_LOG error");
+    }
+
     g_state = (SharedState *)shmat(g_shmid, NULL, 0);
+    log_event(g_semid, "KIEROWNIK", "Zasoby IPC utworzone, uruchamiam kasjera.");
     if (g_state == (void *)-1) {
         cleanup_ipc();
         die("shmat error");

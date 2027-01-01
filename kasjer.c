@@ -1,4 +1,5 @@
 #include "common.h"
+#include "logger.h"
 
 int main(void) {
     key_t shm_key = ftok(FTOK_PATH, SHM_KEY_ID);
@@ -32,6 +33,9 @@ int main(void) {
     if (msgrcv(msgid, &msg, sizeof(ServiceMsg) - sizeof(long), MSG_TYPE_CASHIER, 0) == -1) {
         die("msgrcv kasjer error");
     }
+    char log_buf[128];
+    snprintf(log_buf, sizeof(log_buf), "Odebrano zlecenie: %s (kwota=%d zl)", msg.info, msg.cost);
+    log_event(semid, "KASJER", log_buf);
 
     printf("[KASJER PID=%d] Odebrano komunikat od PID=%d: '%s' (kwota=%d zl)\n",
            getpid(), msg.sender_pid, msg.info, msg.cost);

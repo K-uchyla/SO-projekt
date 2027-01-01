@@ -22,8 +22,11 @@
 #define MAX_TECHS 4
 #define MAX_STAFF 2
 
+#define LOG_FILE "serwis.log"
+
 #define SEM_SHM 0
-#define SEM_COUNT 1
+#define SEM_LOG 1
+#define SEM_COUNT 2
 
 #define MSG_TYPE_CASHIER 1
 #define MSG_TYPE_STAFF 2
