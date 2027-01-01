@@ -25,6 +25,10 @@
 #define SEM_SHM 0
 #define SEM_COUNT 1
 
+#define MSG_TYPE_CASHIER 1
+#define MSG_TYPE_STAFF 2
+#define MSG_TYPE_TECH 3
+
 union semun {
     int val;
     struct semid_ds *buf;
@@ -41,6 +45,15 @@ typedef struct {
     pid_t staff_pids[MAX_STAFF];
     pid_t cashier_pid;
 } SharedState;
+
+typedef struct {
+    long mtype;
+    pid_t sender_pid;
+    int client_id;
+    int cost;
+    char brand;
+    char info[64];
+} ServiceMsg;
 
 static inline void die(const char *msg) {
     perror(msg);

@@ -5,6 +5,7 @@
 
 static int g_shmid = -1;
 static int g_semid = -1;
+static int g_msgid = -1;
 static SharedState *g_state = NULL;
 
 static void cleanup_ipc(void) {
@@ -19,6 +20,10 @@ static void cleanup_ipc(void) {
     if (g_semid != -1) {
         semctl(g_semid, 0, IPC_RMID);
         g_semid = -1;
+    }
+    if (g_msgid != -1) {
+        msgctl(g_msgid, IPC_RMID, NULL);
+        g_msgid = -1;
     }
 }
 
@@ -40,7 +45,8 @@ int main(void) {
 
     key_t shm_key = ftok(FTOK_PATH, SHM_KEY_ID);
     key_t sem_key = ftok(FTOK_PATH, SEM_KEY_ID);
-    if (shm_key == -1 || sem_key == -1) {
+    key_t msg_key = ftok(FTOK_PATH, MSG_KEY_ID);
+    if (shm_key == -1 || sem_key == -1 || msg_key == -1) {
         die("ftok error");
     }
 
@@ -53,6 +59,12 @@ int main(void) {
     if (g_semid == -1) {
         cleanup_ipc();
         die("semget error");
+    }
+
+    g_msgid = msgget(msg_key, IPC_CREAT | IPC_PERMS);
+    if (g_msgid == -1) {
+        cleanup_ipc();
+        die("msgget error");
     }
 
     union semun arg;
@@ -89,6 +101,20 @@ int main(void) {
     sem_lock(g_semid, SEM_SHM);
     g_state->cashier_pid = pid;
     sem_unlock(g_semid, SEM_SHM);
+
+    ServiceMsg msg;
+    memset(&msg, 0, sizeof(msg));
+    msg.mtype = MSG_TYPE_CASHIER;
+    msg.sender_pid = getpid();
+    msg.client_id = 1;
+    msg.cost = 150;
+    msg.brand = 'A';
+    snprintf(msg.info, sizeof(msg.info), "Testowe zlecenie otwarcia kasy");
+
+    if (msgsnd(g_msgid, &msg, sizeof(ServiceMsg) - sizeof(long), 0) == -1) {
+        cleanup_ipc();
+        die("msgsnd error");
+    }
 
     int status = 0;
     if (waitpid(pid, &status, 0) == -1) {
